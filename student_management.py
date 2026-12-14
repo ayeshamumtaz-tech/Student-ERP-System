@@ -1,10 +1,12 @@
 
 import sqlite3
+import re
+
 from student import Student
 from database import connect_db
 
 
-def add_student(student_id, name, email, department, semester):
+def validate_student_data(student_id, name, email, department, semester):
 
     if not str(student_id).strip():
         return False, "Student ID is required."
@@ -32,23 +34,40 @@ def add_student(student_id, name, email, department, semester):
             return False, "Semester must be positive."
 
     except ValueError:
-        return False, "Student ID and semester must be numbers."
+        return False, "Student ID and semester must be whole numbers."
 
-    name = name.strip()
-    email = email.strip()
-    department = department.strip()
+    name = str(name).strip()
+    email = str(email).strip()
+    department = str(department).strip()
 
-    if "@" not in email or "." not in email:
+    email_pattern = r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
+
+    if not re.fullmatch(email_pattern, email):
         return False, "Please enter a valid email address."
+
+    return True, (student_id, name, email, department, semester)
+
+
+def add_student(student_id, name, email, department, semester):
+
+    valid, result = validate_student_data(
+        student_id, name, email, department, semester
+    )
+
+    if not valid:
+        return False, result
+
+    student_id, name, email, department, semester = result
 
     student = Student(
         student_id, name, email, department, semester
     )
 
     connection = connect_db()
-    cursor = connection.cursor()
 
     try:
+        cursor = connection.cursor()
+
         cursor.execute("""
             INSERT INTO students
             (student_id, name, email, department, semester)
@@ -67,6 +86,9 @@ def add_student(student_id, name, email, department, semester):
     except sqlite3.IntegrityError:
         return False, "A student with this ID already exists."
 
+    except sqlite3.Error as error:
+        return False, "Database error: " + str(error)
+
     finally:
         connection.close()
 
@@ -74,130 +96,192 @@ def add_student(student_id, name, email, department, semester):
 def view_students():
 
     connection = connect_db()
-    cursor = connection.cursor()
 
-    cursor.execute("SELECT * FROM students ORDER BY student_id")
+    try:
+        cursor = connection.cursor()
 
-    records = cursor.fetchall()
-    connection.close()
+        cursor.execute("""
+            SELECT * FROM students
+            ORDER BY student_id
+        """)
 
-    students = []
+        records = cursor.fetchall()
 
-    for record in records:
-        student = Student(*record)
-        students.append(student)
+        students = []
 
-    return students
+        for record in records:
+            students.append(Student(*record))
+
+        return students
+
+    finally:
+        connection.close()
 
 
-def search_student(search_term):
+def search_student(search_term, search_by="all"):
+
+    if not str(search_term).strip():
+        return []
+
+    search_term = str(search_term).strip()
+
+    search_columns = {
+        "Student ID": "CAST(student_id AS TEXT) = ?",
+        "Name": "name LIKE ?",
+        "Email": "email LIKE ?",
+        "Department": "department LIKE ?",
+        "Semester": "CAST(semester AS TEXT) = ?"
+    }
+
+    if search_by == "all":
+        conditions = """
+            CAST(student_id AS TEXT) = ?
+            OR name LIKE ?
+            OR email LIKE ?
+            OR department LIKE ?
+            OR CAST(semester AS TEXT) = ?
+        """
+
+        values = (
+            search_term,
+            "%" + search_term + "%",
+            "%" + search_term + "%",
+            "%" + search_term + "%",
+            search_term
+        )
+
+    elif search_by in search_columns:
+
+        conditions = search_columns[search_by]
+
+        if search_by in ["Student ID", "Semester"]:
+            values = (search_term,)
+        else:
+            values = ("%" + search_term + "%",)
+
+    else:
+        return []
 
     connection = connect_db()
-    cursor = connection.cursor()
 
-    cursor.execute("""
-        SELECT * FROM students
-        WHERE CAST(student_id AS TEXT) = ?
-        OR name LIKE ?
-        ORDER BY student_id
-    """, (str(search_term).strip(), "%" + str(search_term).strip() + "%"))
+    try:
+        cursor = connection.cursor()
 
-    records = cursor.fetchall()
-    connection.close()
+        cursor.execute(
+            "SELECT * FROM students WHERE "
+            + conditions
+            + " ORDER BY student_id",
+            values
+        )
 
-    students = []
+        records = cursor.fetchall()
 
-    for record in records:
-        student = Student(*record)
-        students.append(student)
+        return [Student(*record) for record in records]
 
-    return students
+    finally:
+        connection.close()
 
 
 def update_student(student_id, name, email, department, semester):
 
-    if not str(name).strip():
-        return False, "Student name is required."
+    valid, result = validate_student_data(
+        student_id, name, email, department, semester
+    )
 
-    if not str(email).strip():
-        return False, "Email is required."
+    if not valid:
+        return False, result
 
-    if not str(department).strip():
-        return False, "Department is required."
-
-    if not str(semester).strip():
-        return False, "Semester is required."
-
-    try:
-        student_id = int(student_id)
-        semester = int(semester)
-
-        if student_id <= 0 or semester <= 0:
-            return False, "ID and semester must be positive."
-
-    except ValueError:
-        return False, "ID and semester must be numbers."
-
-    name = name.strip()
-    email = email.strip()
-    department = department.strip()
-
-    if "@" not in email or "." not in email:
-        return False, "Please enter a valid email address."
+    student_id, name, email, department, semester = result
 
     connection = connect_db()
-    cursor = connection.cursor()
 
-    cursor.execute("""
-        UPDATE students
-        SET name = ?, email = ?, department = ?, semester = ?
-        WHERE student_id = ?
-    """, (name, email, department, semester, student_id))
+    try:
+        cursor = connection.cursor()
 
-    connection.commit()
+        cursor.execute("""
+            UPDATE students
+            SET name = ?, email = ?, department = ?, semester = ?
+            WHERE student_id = ?
+        """, (
+            name, email, department, semester, student_id
+        ))
 
-    if cursor.rowcount == 0:
+        connection.commit()
+
+        if cursor.rowcount == 0:
+            return False, "Student not found."
+
+        return True, "Student information updated successfully."
+
+    except sqlite3.Error as error:
+        return False, "Database error: " + str(error)
+
+    finally:
         connection.close()
-        return False, "Student not found."
-
-    connection.close()
-    return True, "Student information updated successfully."
 
 
 def delete_student(student_id):
 
+    try:
+        student_id = int(student_id)
+
+        if student_id <= 0:
+            return False, "Student ID must be positive."
+
+    except (ValueError, TypeError):
+        return False, "Please enter a valid Student ID."
+
     connection = connect_db()
-    cursor = connection.cursor()
 
-    cursor.execute(
-        "DELETE FROM students WHERE student_id = ?",
-        (student_id,)
-    )
+    try:
+        cursor = connection.cursor()
 
-    connection.commit()
+        cursor.execute("""
+            DELETE FROM students
+            WHERE student_id = ?
+        """, (student_id,))
 
-    if cursor.rowcount == 0:
+        connection.commit()
+
+        if cursor.rowcount == 0:
+            return False, "Student not found."
+
+        return True, "Student deleted successfully."
+
+    except sqlite3.Error as error:
+        return False, "Database error: " + str(error)
+
+    finally:
         connection.close()
-        return False, "Student not found."
-
-    connection.close()
-    return True, "Student deleted successfully."
 
 
 def get_student_profile(student_id):
 
+    try:
+        student_id = int(student_id)
+
+        if student_id <= 0:
+            return None
+
+    except (ValueError, TypeError):
+        return None
+
     connection = connect_db()
-    cursor = connection.cursor()
 
-    cursor.execute(
-        "SELECT * FROM students WHERE student_id = ?",
-        (student_id,)
-    )
+    try:
+        cursor = connection.cursor()
 
-    record = cursor.fetchone()
-    connection.close()
+        cursor.execute("""
+            SELECT * FROM students
+            WHERE student_id = ?
+        """, (student_id,))
 
-    if record:
-        return Student(*record)
+        record = cursor.fetchone()
 
-    return None
+        if record:
+            return Student(*record)
+
+        return None
+
+    finally:
+        connection.close()
