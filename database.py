@@ -13,9 +13,9 @@ def create_table():
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS students (
-            student_id INTEGER PRIMARY KEY,
+            student_id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            email TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
             department TEXT NOT NULL,
             semester INTEGER NOT NULL
         )
