@@ -8,42 +8,49 @@ from database import connect_db
 
 def validate_student_data(student_id, name, email, department, semester):
 
-    if not str(student_id).strip():
+    student_id = str(student_id).strip().upper()
+    name = str(name).strip()
+    email = str(email).strip().lower()
+    department = str(department).strip().upper()
+
+    if not student_id:
         return False, "Student ID is required."
 
-    if not str(name).strip():
+    if not name:
         return False, "Student name is required."
 
-    if not str(email).strip():
+    if not email:
         return False, "Email is required."
 
-    if not str(department).strip():
+    if not department:
         return False, "Department is required."
 
-    if not str(semester).strip():
+    if str(semester).strip() == "":
         return False, "Semester is required."
 
-    try:
-        student_id = int(student_id)
-        semester = int(semester)
+    id_pattern = r"^SU92-BS(CBS|IOT|AI|CS|SE|IT)M-[FS]\d{2}-\d{3}$"
 
-        if student_id <= 0:
-            return False, "Student ID must be positive."
+    match = re.fullmatch(id_pattern, student_id)
 
-        if semester <= 0:
-            return False, "Semester must be positive."
+    if not match:
+        return False, "Invalid Student ID format."
 
-    except ValueError:
-        return False, "Student ID and semester must be whole numbers."
-
-    name = str(name).strip()
-    email = str(email).strip()
-    department = str(department).strip()
+    if match.group(1) != department:
+        return False, "Student ID program does not match department."
 
     email_pattern = r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
 
     if not re.fullmatch(email_pattern, email):
         return False, "Please enter a valid email address."
+
+    try:
+        semester = int(semester)
+
+        if semester < 1 or semester > 8:
+            return False, "Semester must be between 1 and 8."
+
+    except (ValueError, TypeError):
+        return False, "Semester must be a whole number."
 
     return True, (student_id, name, email, department, semester)
 
@@ -84,7 +91,7 @@ def add_student(student_id, name, email, department, semester):
         return True, "Student registered successfully."
 
     except sqlite3.IntegrityError:
-        return False, "A student with this ID already exists."
+        return False, "Student ID or email already exists."
 
     except sqlite3.Error as error:
         return False, "Database error: " + str(error)
@@ -120,13 +127,13 @@ def view_students():
 
 def search_student(search_term, search_by="all"):
 
-    if not str(search_term).strip():
-        return []
-
     search_term = str(search_term).strip()
 
+    if not search_term:
+        return []
+
     search_columns = {
-        "Student ID": "CAST(student_id AS TEXT) = ?",
+        "Student ID": "student_id = ?",
         "Name": "name LIKE ?",
         "Email": "email LIKE ?",
         "Department": "department LIKE ?",
@@ -134,8 +141,9 @@ def search_student(search_term, search_by="all"):
     }
 
     if search_by == "all":
+
         conditions = """
-            CAST(student_id AS TEXT) = ?
+            student_id = ?
             OR name LIKE ?
             OR email LIKE ?
             OR department LIKE ?
@@ -143,10 +151,10 @@ def search_student(search_term, search_by="all"):
         """
 
         values = (
-            search_term,
+            search_term.upper(),
             "%" + search_term + "%",
             "%" + search_term + "%",
-            "%" + search_term + "%",
+            "%" + search_term.upper() + "%",
             search_term
         )
 
@@ -154,8 +162,12 @@ def search_student(search_term, search_by="all"):
 
         conditions = search_columns[search_by]
 
-        if search_by in ["Student ID", "Semester"]:
+        if search_by == "Student ID":
+            values = (search_term.upper(),)
+        elif search_by == "Semester":
             values = (search_term,)
+        elif search_by == "Department":
+            values = ("%" + search_term.upper() + "%",)
         else:
             values = ("%" + search_term + "%",)
 
@@ -213,6 +225,9 @@ def update_student(student_id, name, email, department, semester):
 
         return True, "Student information updated successfully."
 
+    except sqlite3.IntegrityError:
+        return False, "Email already belongs to another student."
+
     except sqlite3.Error as error:
         return False, "Database error: " + str(error)
 
@@ -222,14 +237,10 @@ def update_student(student_id, name, email, department, semester):
 
 def delete_student(student_id):
 
-    try:
-        student_id = int(student_id)
+    student_id = str(student_id).strip().upper()
 
-        if student_id <= 0:
-            return False, "Student ID must be positive."
-
-    except (ValueError, TypeError):
-        return False, "Please enter a valid Student ID."
+    if not student_id:
+        return False, "Student ID is required."
 
     connection = connect_db()
 
@@ -257,13 +268,9 @@ def delete_student(student_id):
 
 def get_student_profile(student_id):
 
-    try:
-        student_id = int(student_id)
+    student_id = str(student_id).strip().upper()
 
-        if student_id <= 0:
-            return None
-
-    except (ValueError, TypeError):
+    if not student_id:
         return None
 
     connection = connect_db()
