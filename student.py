@@ -13,4 +13,3 @@ class Student:
         print("Email:", self.email)
         print("Department:", self.department)
         print("Semester:", self.semester)
-

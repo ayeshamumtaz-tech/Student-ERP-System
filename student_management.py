@@ -292,4 +292,3 @@ def get_student_profile(student_id):
 
     finally:
         connection.close()
-
